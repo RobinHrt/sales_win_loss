@@ -1,0 +1,12 @@
+{
+  "deal_records": {
+    "concept": "native.Document",
+    "content": [
+      { "url": "path/to/deal-record-1.pdf" }
+    ]
+  },
+  "deal_metadata": {
+    "concept": "native.Text",
+    "content": { "text": "text_value" }
+  }
+}

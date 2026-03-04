@@ -1,0 +1,159 @@
+domain = "sales_win_loss"
+description = "Batch-analyzes closed deals (won and lost) by extracting deal information, identifying win/loss factors with structured impact levels, then detecting patterns across the portfolio and compiling a strategic win/loss report."
+main_pipe = "analyze_win_loss"
+
+# --- Concepts ---
+
+[concept.DealAnalysis]
+description = "Structured analysis of a single closed deal's win or loss factors"
+
+[concept.DealAnalysis.structure]
+deal_name = { type = "text", description = "Deal name", required = true }
+outcome = { choices = ["won", "lost"], description = "Deal outcome", required = true }
+amount = { type = "text", description = "Deal amount", required = true }
+sales_cycle_length = { type = "text", description = "Length of the sales cycle" }
+competitors_involved = { type = "text", description = "Competitors in the deal" }
+win_loss_factors = { type = "text", description = "Per factor: name, impact (primary/contributing/minor), category, evidence from deal notes", required = true }
+decision_maker_profile = { choices = ["economic_buyer", "technical_buyer", "champion", "blocker"], description = "Primary decision maker type", required = true }
+what_we_did_well = { type = "text", description = "What the sales team did well", required = true }
+what_we_could_improve = { type = "text", description = "What could have been done differently", required = true }
+lessons_for_future = { type = "text", description = "Lessons applicable to similar future deals", required = true }
+
+[concept.WinLossReport]
+description = "Strategic win/loss analysis report with patterns and recommendations"
+
+[concept.WinLossReport.structure]
+total_deals_analyzed = { type = "integer", description = "Total deals in the analysis", required = true }
+win_rate_by_segment = { type = "text", description = "Win rate broken down by segment", required = true }
+win_rate_by_deal_size = { type = "text", description = "Win rate by deal size tier", required = true }
+win_rate_by_competitor = { type = "text", description = "Win rate against each competitor" }
+common_loss_reasons = { type = "text", description = "Most common loss factors ranked with structured categories", required = true }
+common_win_factors = { type = "text", description = "Most common win factors ranked", required = true }
+competitor_patterns = { type = "text", description = "Per competitor: what we win on, what we lose on", required = true }
+segment_patterns = { type = "text", description = "Where we are strong vs. where we struggle", required = true }
+deal_velocity_insights = { type = "text", description = "Cycle length by outcome, where deals stall" }
+price_sensitivity = { type = "text", description = "Win rate vs. discount level analysis" }
+top_three_findings = { type = "text", description = "Top 3 actionable findings", required = true }
+strategic_recommendations = { type = "text", description = "Where to invest, where to pivot", required = true }
+product_feedback_themes = { type = "text", description = "Features that won or lost deals" }
+sales_process_recommendations = { type = "text", description = "What the best reps do differently", required = true }
+training_priorities = { type = "text", description = "Training priorities based on loss patterns", required = true }
+executive_summary = { type = "text", description = "Executive summary with top actionable findings", required = true }
+
+# --- Pipes ---
+
+[pipe.extract_deal_info]
+type = "PipeExtract"
+description = "Extract content from a closed deal record"
+inputs = { deal_record = "Document" }
+output = "Page[]"
+model = "@default-extract-document"
+
+[pipe.analyze_deal_factors]
+type = "PipeLLM"
+description = "Analyze win/loss factors for a single deal"
+inputs = { pages = "Page[]", deal_metadata = "Text" }
+output = "DealAnalysis"
+model = "$engineering-structured"
+prompt = """You are a sales strategy analyst performing a win/loss analysis on a closed deal.
+
+Deal Metadata:
+@deal_metadata
+
+Deal Documentation:
+@pages
+
+Analyze this deal:
+
+1. **Deal info**: Name, outcome (won/lost), amount, sales cycle length, competitors involved.
+
+2. **Win/loss factors**: Identify every factor that influenced the outcome. For each:
+   - Factor name (be specific)
+   - Impact: primary_driver (this determined the outcome), contributing_factor (this influenced the outcome), or minor_factor (this played a small role)
+   - Category: product_fit, pricing, relationship, timing, competition, internal_politics, implementation_concerns, references, brand_trust
+   - Evidence: Specific text from deal notes that supports this factor
+
+3. **Decision maker**: Who was the primary decision maker? economic_buyer, technical_buyer, champion, or blocker?
+
+4. **What we did well**: Be specific. Reference actual actions, not generic praise.
+
+5. **What we could improve**: Be honest and specific. What would you advise the rep to do differently in a similar deal?
+
+6. **Lessons for future**: What should the broader sales org learn from this deal?
+
+Avoid the default "we lost on price." Most losses attributed to price are actually about value communication, competitive positioning, or relationship. Dig deeper."""
+
+[pipe.process_single_deal]
+type = "PipeSequence"
+description = "Extract and analyze a single closed deal"
+inputs = { deal_record = "Document", deal_metadata = "Text" }
+output = "DealAnalysis"
+steps = [
+    { pipe = "extract_deal_info", result = "pages" },
+    { pipe = "analyze_deal_factors", result = "deal_analysis" },
+]
+
+[pipe.analyze_all_deals]
+type = "PipeBatch"
+description = "Analyze all closed deals in parallel"
+inputs = { deal_records = "Document[]", deal_metadata = "Text" }
+output = "DealAnalysis[]"
+branch_pipe_code = "process_single_deal"
+input_list_name = "deal_records"
+input_item_name = "deal_record"
+
+[pipe.compile_win_loss_report]
+type = "PipeLLM"
+description = "Detect patterns and compile strategic win/loss report"
+inputs = { deal_analyses = "DealAnalysis[]", deal_metadata = "Text" }
+output = "WinLossReport"
+model = "$deep-analysis"
+prompt = """You are a Chief Revenue Officer analyzing win/loss patterns across the deal portfolio.
+
+Deal Metadata Context:
+@deal_metadata
+
+Individual Deal Analyses:
+@deal_analyses
+
+Compile the strategic win/loss report:
+
+1. **Total deals** analyzed.
+
+2. **Win rates**: Break down by segment, deal size tier, competitor, and any other meaningful dimension.
+
+3. **Loss reasons ranked**: What are the actual top loss reasons? Use the structured categories. Aggregate across deals, weighting by impact level (primary drivers count more).
+
+4. **Win factors ranked**: Same for wins. What actually wins deals?
+
+5. **Competitor patterns**: For each competitor, what do we win on and what do we lose on?
+
+6. **Segment patterns**: Where are we strong? Where do we struggle?
+
+7. **Deal velocity**: Average cycle length by outcome. Where in the process do deals stall?
+
+8. **Price sensitivity**: Is there a correlation between discount level and win rate? Do bigger discounts actually help?
+
+9. **Top 3 findings**: The three most actionable insights from this analysis.
+
+10. **Strategic recommendations**: Where should we invest (product, training, positioning)?
+
+11. **Product feedback**: What features won deals? What missing features lost deals?
+
+12. **Sales process recommendations**: What do the best reps do differently?
+
+13. **Training priorities**: Based on loss patterns, where should we focus training?
+
+14. **Executive summary**: 3-4 sentences answering: Why do we win? Why do we lose? What should change?
+
+Challenge every "we lost on price" conclusion. Look for the real reasons."""
+
+[pipe.analyze_win_loss]
+type = "PipeSequence"
+description = "Batch-analyze closed deals and compile a win/loss report"
+inputs = { deal_records = "Document[]", deal_metadata = "Text" }
+output = "WinLossReport"
+steps = [
+    { pipe = "analyze_all_deals", result = "deal_analyses" },
+    { pipe = "compile_win_loss_report", result = "win_loss_report" },
+]

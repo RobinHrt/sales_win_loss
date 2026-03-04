@@ -1,0 +1,11 @@
+[package]
+name = "win_loss"
+address = "github.com/RobinHrt/sales_win_loss"
+version = "1.0.0"
+description = "Win/Loss Analyzer: batch deal factor analysis with pattern detection across portfolio"
+license = "MIT"
+mthds_version = ">=1.0.0"
+main_pipe = "analyze_win_loss"
+
+[exports.sales_win_loss]
+pipes = ["analyze_win_loss", "extract_deal_info", "analyze_deal_factors", "process_single_deal", "analyze_all_deals", "compile_win_loss_report"]
